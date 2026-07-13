@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WAEC Verification Portal</title>
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.4.4/build/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <style>
         * {
@@ -197,17 +196,59 @@
         .waec-style .qr-zone {
             margin-right: 20px;
         }
+        .waec-style .qr-zone img {
+            width: 100px;
+            height: 100px;
+            display: block;
+        }
         .waec-style .plugin-text {
             font-size: 22px;
             color: #777;
             flex: 1;
+        }
+        #notification-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .toast {
+            background: #1e293b;
+            color: #fff;
+            padding: 16px 24px;
+            border-radius: 8px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 300px;
+            max-width: 450px;
+            animation: slideIn 0.3s ease forwards;
+            border-left: 4px solid #3b82f6;
+        }
+        .toast.success {
+            border-left-color: #10b981;
+        }
+        .toast.error {
+            border-left-color: #ef4444;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100%); opacity: 0; }
         }
         @media print {
             body {
                 background: white;
                 padding: 0;
             }
-            #loading-gate, .action-buttons, .nav-header {
+            #loading-gate, .action-buttons, .nav-header, #notification-container {
                 display: none !important;
             }
             .a4-wrapper {
@@ -221,6 +262,8 @@
     </style>
 </head>
 <body>
+
+    <div id="notification-container"></div>
 
     <div id="loading-gate">
         <div class="spinner"></div>
@@ -241,6 +284,18 @@
     </div>
 
     <script>
+        function showNotification(message, type = 'success') {
+            const container = document.getElementById('notification-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerText = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.animation = 'fadeOut 0.3s ease forwards';
+                setTimeout(() => { toast.remove(); }, 300);
+            }, 4000);
+        }
+
         async function initVerification() {
             const urlParams = new URLSearchParams(window.location.search);
             const targetId = urlParams.get('id');
@@ -251,9 +306,10 @@
                     document.getElementById("loading-gate").classList.add("hidden");
                     document.getElementById("portal-container").classList.remove("hidden");
                     renderWaecSlip(JSON.parse(localData));
+                    showNotification("Loaded data from cache successfully.", "success");
                     return;
                 }
-                alert("Error: Verification unique ID parameter is missing.");
+                showNotification("Error: Verification unique ID parameter is missing.", "error");
                 return;
             }
 
@@ -271,11 +327,12 @@
                     document.getElementById("loading-gate").classList.add("hidden");
                     document.getElementById("portal-container").classList.remove("hidden");
                     renderWaecSlip(result.data);
+                    showNotification("Verification Successful! Result data retrieved.", "success");
                 } else {
-                    alert(result.message || "Failed to retrieve verified payload from node.");
+                    showNotification(result.message || "Failed to retrieve verified payload from node.", "error");
                 }
             } catch (e) {
-                alert("Communication execution fault occurred during node lookup.");
+                showNotification("Communication execution fault occurred during node lookup.", "error");
             }
         }
 
@@ -283,49 +340,45 @@
             const container = document.getElementById("a4-target");
             container.innerHTML = "";
 
+            const examNumber = data.exam_number;
+            const candidateName = data.candidate_name;
+            const examDisplay = data.exam_type || 'WASSCE FOR SCHOOL CANDIDATES ' + data.exam_year;
+            const schoolName = data.school_name;
+            
+            const qrImgUrl = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=" + encodeURIComponent("https://waec-org-v2.pages.dev/v3/?exam_number=" + examNumber);
+
+            let subjectRows = "";
+            Object.keys(data.subjects).forEach(sub => {
+                const gr = data.subjects[sub];
+                subjectRows += `<tr><td class="subject">${sub}</td><td class="grade"><strong>${gr}</strong></td></tr>`;
+            });
+
             const waecBox = document.createElement("div");
             waecBox.className = "waec-style";
-            
             waecBox.innerHTML = `
-                <img src="https://i.imgur.com/211Pe7B.jpeg" class="waec-header-img" alt="WAEC HEADER">
+                <img src="https://i.imgur.com/211Pe7B.jpeg" class="waec-header-img" alt="WAEC">
                 <span class="corporate-link">Click here to visit our corporate website</span>
-                
                 <div class="main-title">Results</div>
                 
                 <div class="section-heading">Candidate's Information</div>
                 <table class="info-table">
-                    <tr>
-                        <td class="label">Examination Number</td>
-                        <td class="value"><strong>${data.exam_number}</strong></td>
-                    </tr>
-                    <tr>
-                        <td class="label">Candidate's Name</td>
-                        <td class="value">${data.candidate_name}</td>
-                    </tr>
-                    <tr>
-                        <td class="label">Examination</td>
-                        <td class="value">${data.exam_type || 'WASSCE FOR SCHOOL CANDIDATES ' + data.exam_year}</td>
-                    </tr>
-                    <tr>
-                        <td class="label">Centre</td>
-                        <td class="value">${data.school_name}</td>
-                    </tr>
+                    <tr><td class="label">Examination Number</td><td class="value"><strong>${examNumber}</strong></td></tr>
+                    <tr><td class="label">Candidate's Name</td><td class="value">${candidateName}</td></tr>
+                    <tr><td class="label">Examination</td><td class="value">${examDisplay}</td></tr>
+                    <tr><td class="label">Centre</td><td class="value">${schoolName}</td></tr>
                 </table>
 
                 <div class="section-heading">Subject/Grade</div>
                 <table class="result-table">
-                    <tbody id="waec-tbody"></tbody>
+                    <tbody>${subjectRows}</tbody>
                 </table>
 
                 <div class="section-heading">Card Information</div>
                 <table class="card-info-table">
-                    <tr>
-                        <td style="width: 35%;">Card Use</td>
-                        <td style="width: 65%;">2 of 5</td>
-                    </tr>
+                    <tr><td style="width: 35%;">Card Use</td><td style="width: 65%;">2 of 5</td></tr>
                 </table>
 
-                <span class="print-link">Click Here to Print</span>
+                
                 <div class="note-text">
                     NOTE: If you have exhausted the allowable number of uses on your scratch card, you will be required to purchase a<br>
                     new result checker card in order to continue checking your result online.
@@ -333,25 +386,14 @@
                 </div>
 
                 <div class="waec-qr-row">
-                    <div class="qr-zone" id="waec-qr-node"></div>
+                    <div class="qr-zone">
+                        <img src="${qrImgUrl}" alt="QR">
+                    </div>
                     <div class="plugin-text">This plugin is not supported</div>
                 </div>
             `;
             
             container.appendChild(waecBox);
-
-            const tbody = document.getElementById("waec-tbody");
-            Object.keys(data.subjects).forEach(sub => {
-                const gr = data.subjects[sub];
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td class="subject">${sub}</td>
-                    <td class="grade"><strong>${gr}</strong></td>
-                `;
-                tbody.appendChild(tr);
-            });
-
-            QRCode.toCanvas(document.getElementById("waec-qr-node"), data.qr_link || window.location.href, { width: 100, margin: 1 });
         }
 
         document.getElementById("print-btn").addEventListener("click", () => {
